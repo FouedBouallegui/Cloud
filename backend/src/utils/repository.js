@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { readDatabase, writeDatabase } from '../config/db.js';
+import {
+  insertRecords,
+  pool,
+  readDatabase,
+  withTransaction,
+  writeDatabase
+} from '../config/db.js';
 
 function now() {
   return new Date().toISOString();
@@ -14,8 +20,12 @@ function matches(record, filters = {}) {
 }
 
 export async function listRecords(collection, filters = {}) {
-  const database = await readDatabase();
-  return (database[collection] || []).filter((record) => matches(record, filters));
+  const records = pool
+    ? (await pool.query('SELECT data FROM app_records WHERE collection = $1', [collection])).rows.map(
+        ({ data }) => data
+      )
+    : (await readDatabase())[collection] || [];
+  return records.filter((record) => matches(record, filters));
 }
 
 export async function queryRecords(collection, {
@@ -46,12 +56,19 @@ export async function queryRecords(collection, {
 }
 
 export async function findRecord(collection, id) {
+  if (pool) {
+    const { rows } = await pool.query(
+      'SELECT data FROM app_records WHERE collection = $1 AND record_id = $2',
+      [collection, String(id)]
+    );
+    return rows[0]?.data || null;
+  }
+
   const records = await listRecords(collection, { id });
   return records[0] || null;
 }
 
 export async function createRecord(collection, input) {
-  const database = await readDatabase();
   const timestamp = now();
   const record = {
     id: randomUUID(),
@@ -59,6 +76,16 @@ export async function createRecord(collection, input) {
     createdAt: timestamp,
     updatedAt: timestamp
   };
+
+  if (pool) {
+    await pool.query(
+      'INSERT INTO app_records (collection, record_id, data) VALUES ($1, $2, $3::jsonb)',
+      [collection, String(record.id), JSON.stringify(record)]
+    );
+    return record;
+  }
+
+  const database = await readDatabase();
   database[collection] = database[collection] || [];
   database[collection].push(record);
   await writeDatabase(database);
@@ -66,12 +93,6 @@ export async function createRecord(collection, input) {
 }
 
 export async function createSchoolWithAdmin(schoolInput, adminInput) {
-  const database = await readDatabase();
-  const duplicateEmail = (database.users || []).some(
-    (user) => !user.deletedAt && user.email?.toLowerCase() === adminInput.email.toLowerCase()
-  );
-  if (duplicateEmail) return null;
-
   const timestamp = now();
   const school = {
     id: randomUUID(),
@@ -86,6 +107,36 @@ export async function createSchoolWithAdmin(schoolInput, adminInput) {
     createdAt: timestamp,
     updatedAt: timestamp
   };
+
+  if (pool) {
+    try {
+      return await withTransaction(async (client) => {
+        const duplicate = await client.query(
+          `SELECT 1
+           FROM app_records
+           WHERE collection = 'users'
+             AND lower(data->>'email') = lower($1)
+             AND data->>'deletedAt' IS NULL`,
+          [admin.email]
+        );
+        if (duplicate.rowCount > 0) return null;
+
+        await insertRecords(client, 'schools', [school]);
+        await insertRecords(client, 'users', [admin]);
+        return { school, admin };
+      });
+    } catch (error) {
+      if (error.code === '23505') return null;
+      throw error;
+    }
+  }
+
+  const database = await readDatabase();
+  const duplicateEmail = (database.users || []).some(
+    (user) => !user.deletedAt && user.email?.toLowerCase() === adminInput.email.toLowerCase()
+  );
+  if (duplicateEmail) return null;
+
   database.schools = database.schools || [];
   database.users = database.users || [];
   database.schools.push(school);
@@ -95,6 +146,17 @@ export async function createSchoolWithAdmin(schoolInput, adminInput) {
 }
 
 export async function updateRecord(collection, id, updates) {
+  if (pool) {
+    const { rows } = await pool.query(
+      `UPDATE app_records
+       SET data = data || $3::jsonb || jsonb_build_object('id', $4::text, 'updatedAt', $5::text)
+       WHERE collection = $1 AND record_id = $2
+       RETURNING data`,
+      [collection, String(id), JSON.stringify(updates), String(id), now()]
+    );
+    return rows[0]?.data || null;
+  }
+
   const database = await readDatabase();
   const records = database[collection] || [];
   const index = records.findIndex((record) => record.id === id);
@@ -111,6 +173,17 @@ export async function updateRecord(collection, id, updates) {
 }
 
 export async function deleteRecord(collection, id) {
+  if (pool) {
+    const timestamp = now();
+    const { rowCount } = await pool.query(
+      `UPDATE app_records
+       SET data = data || jsonb_build_object('deletedAt', $3::text, 'updatedAt', $3::text)
+       WHERE collection = $1 AND record_id = $2`,
+      [collection, String(id), timestamp]
+    );
+    return rowCount > 0;
+  }
+
   const database = await readDatabase();
   const records = database[collection] || [];
   const index = records.findIndex((record) => record.id === id);
@@ -122,6 +195,14 @@ export async function deleteRecord(collection, id) {
 }
 
 export async function replaceCollection(collection, records) {
+  if (pool) {
+    await withTransaction(async (client) => {
+      await client.query('DELETE FROM app_records WHERE collection = $1', [collection]);
+      await insertRecords(client, collection, records);
+    });
+    return;
+  }
+
   const database = await readDatabase();
   database[collection] = records;
   await writeDatabase(database);
