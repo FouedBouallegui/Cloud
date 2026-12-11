@@ -1,0 +1,24 @@
+import { Router } from 'express';
+import { authenticate } from '../middlewares/auth.js';
+import { authorize } from '../middlewares/rbac.js';
+import { learningControllers as c } from '../controllers/learningController.js';
+
+const router = Router();
+router.use(authenticate);
+const all = authorize('School Admin', 'Director', 'Teacher', 'Parent', 'Student', 'Accountant');
+router.get('/homework', all, c.listHomework);
+router.get('/homework/:id', all, c.getHomework);
+router.post('/homework', authorize('School Admin', 'Director', 'Teacher'), c.saveHomework);
+router.patch('/homework/:id', authorize('School Admin', 'Director', 'Teacher'), c.saveHomework);
+router.delete('/homework/:id', authorize('School Admin', 'Director', 'Teacher'), c.deleteHomework);
+router.post('/homework/:id/submit', authorize('Parent', 'Student'), c.submitHomework);
+router.get('/evaluations', all, c.listEvaluations);
+router.post('/evaluations', authorize('School Admin', 'Director', 'Teacher'), c.saveEvaluation);
+router.patch('/evaluations/:id', authorize('School Admin', 'Director', 'Teacher'), c.saveEvaluation);
+router.delete('/evaluations/:id', authorize('School Admin', 'Director', 'Teacher'), c.deleteEvaluation);
+router.patch('/evaluations/:id/grades', authorize('School Admin', 'Director', 'Teacher'), c.saveGrades);
+router.get('/events', all, c.listEvents);
+router.post('/events', authorize('School Admin', 'Director', 'Teacher'), c.saveEvent);
+router.patch('/events/:id', authorize('School Admin', 'Director', 'Teacher'), c.saveEvent);
+router.delete('/events/:id', authorize('School Admin', 'Director'), c.deleteEvent);
+export default router;
