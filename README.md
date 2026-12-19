@@ -88,7 +88,7 @@ npm run build
 
 The root `render.yaml` Blueprint creates the Docker-based API, the static frontend, and a PostgreSQL database. The API seeds fresh demo data once after its first successful deploy; it does not import your local `backend/data/database.json`.
 
-The Render Blueprint restores the built-in demo accounts at API startup. If the database contains only the demo school and demo accounts, it also restores the full sample dataset; if other school data exists, it preserves those collections and restores accounts only. Disable `RESTORE_DEMO_ACCOUNTS` before using the deployment for real school data.
+The Render Blueprint restores the built-in demo accounts at API startup. If the database contains only the demo school and demo accounts, it also restores the full sample dataset; existing audit logs, notifications, and alerts are preserved. Other school data blocks the full seed, so those collections are preserved and only demo accounts are restored. Disable `RESTORE_DEMO_ACCOUNTS` before using the deployment for real school data.
 
 1. Push the repository to GitHub.
 2. In Render, choose **New + → Blueprint**, connect this repository, and apply `render.yaml`.

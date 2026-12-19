@@ -13,6 +13,7 @@ import {
 
 const password = 'Demo@2026';
 const schoolId = 'demo-school';
+const operationalCollections = ['auditLogs', 'notifications', 'alerts'];
 const demoUserProfiles = [
   { id: 'user-admin', name: 'Amina School Admin', email: 'admin@demo-school.com', role: 'School Admin' },
   { id: 'user-director', name: 'Karim Director', email: 'director@demo-school.com', role: 'Director' },
@@ -32,11 +33,35 @@ export function canSeedDemoDataset(database) {
     (user) => demoEmails.has(user.email?.toLowerCase()) && user.schoolId === schoolId
   );
   const onlyDemoSchools = database.schools.every((school) => school.id === schoolId);
+  const operationalCollectionsAreValid = operationalCollections.every(
+    (collection) => database[collection] === undefined || Array.isArray(database[collection])
+  );
   const otherCollectionsAreEmpty = Object.entries(database)
-    .filter(([collection]) => collection !== 'users' && collection !== 'schools')
+    .filter(([collection]) =>
+      collection !== 'users' &&
+      collection !== 'schools' &&
+      !operationalCollections.includes(collection)
+    )
     .every(([, records]) => Array.isArray(records) && records.length === 0);
 
-  return onlyDemoUsers && onlyDemoSchools && otherCollectionsAreEmpty;
+  return onlyDemoUsers && onlyDemoSchools && operationalCollectionsAreValid && otherCollectionsAreEmpty;
+}
+
+function getOperationalCollectionsToPreserve(database) {
+  return operationalCollections.filter(
+    (collection) => Array.isArray(database[collection]) && database[collection].length > 0
+  );
+}
+
+function getNonEmptyCollections(database) {
+  return Object.entries(database)
+    .filter(([collection, records]) =>
+      collection !== 'users' &&
+      collection !== 'schools' &&
+      !operationalCollections.includes(collection) &&
+      (!Array.isArray(records) || records.length > 0)
+    )
+    .map(([collection]) => collection);
 }
 
 function record(id, data) {
@@ -120,21 +145,27 @@ export async function restoreDemoEnvironment() {
   let database = await readDatabase();
 
   if (canSeedDemoDataset(database)) {
-    await seed();
-    return { datasetSeeded: true, ...accountRecovery };
+    const preservedCollections = getOperationalCollectionsToPreserve(database);
+    await seed({ preserveCollections: preservedCollections });
+    return { datasetSeeded: true, preservedCollections, ...accountRecovery };
   }
 
   accountRecovery = await restoreDemoAccounts();
   database = await readDatabase();
   if (canSeedDemoDataset(database)) {
-    await seed();
-    return { datasetSeeded: true, ...accountRecovery };
+    const preservedCollections = getOperationalCollectionsToPreserve(database);
+    await seed({ preserveCollections: preservedCollections });
+    return { datasetSeeded: true, preservedCollections, ...accountRecovery };
   }
 
-  return { datasetSeeded: false, ...accountRecovery };
+  return {
+    datasetSeeded: false,
+    blockedCollections: getNonEmptyCollections(database),
+    ...accountRecovery
+  };
 }
 
-export async function seed() {
+export async function seed({ preserveCollections = [] } = {}) {
   await initializeDatabase();
   faker.seed(20261115);
   const passwordHash = await bcrypt.hash(password, 12);
@@ -296,9 +327,15 @@ export async function seed() {
   await replaceCollection('expenses', expenses);
   await replaceCollection('timetable', timetable);
   await replaceCollection('complaints', complaints);
-  await replaceCollection('auditLogs', auditLogs);
-  await replaceCollection('notifications', notifications);
-  await replaceCollection('alerts', alerts);
+  if (!preserveCollections.includes('auditLogs')) {
+    await replaceCollection('auditLogs', auditLogs);
+  }
+  if (!preserveCollections.includes('notifications')) {
+    await replaceCollection('notifications', notifications);
+  }
+  if (!preserveCollections.includes('alerts')) {
+    await replaceCollection('alerts', alerts);
+  }
 
   console.table(demoUserProfiles.map(({ role, email }) => ({ role, email })));
   console.log(`Seeded one demo school, ${students.length} students, ${teachers.length} teachers, ${classes.length} classes.`);

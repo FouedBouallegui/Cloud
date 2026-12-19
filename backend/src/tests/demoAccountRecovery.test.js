@@ -30,6 +30,12 @@ describe('demo account recovery', () => {
     expect(canSeedDemoDataset(demoOnlyDatabase)).toBe(true);
     expect(canSeedDemoDataset({
       ...demoOnlyDatabase,
+      auditLogs: [{ id: 'existing-log' }],
+      notifications: [{ id: 'existing-notification' }],
+      alerts: [{ id: 'existing-alert' }]
+    })).toBe(true);
+    expect(canSeedDemoDataset({
+      ...demoOnlyDatabase,
       users: [{ email: 'owner@other-school.example', schoolId: 'other-school' }]
     })).toBe(false);
     expect(canSeedDemoDataset({
@@ -52,6 +58,28 @@ describe('demo account recovery', () => {
     expect(restoredDatabase.students).toHaveLength(90);
     expect(restoredDatabase.teachers).toHaveLength(5);
     expect(restoredDatabase.payments).toHaveLength(60);
+  });
+
+  it('preserves operational records when restoring the demo dataset', async () => {
+    const emptyDatabase = Object.fromEntries(
+      Object.keys(originalDatabase).map((collection) => [collection, []])
+    );
+    const operationalRecords = {
+      auditLogs: [{ id: 'existing-log' }],
+      notifications: [{ id: 'existing-notification' }],
+      alerts: [{ id: 'existing-alert' }]
+    };
+    await writeDatabase({ ...emptyDatabase, ...operationalRecords });
+
+    const result = await restoreDemoEnvironment();
+    const restoredDatabase = await readDatabase();
+
+    expect(result.datasetSeeded).toBe(true);
+    expect(result.preservedCollections).toEqual(['auditLogs', 'notifications', 'alerts']);
+    expect(restoredDatabase.auditLogs).toEqual(operationalRecords.auditLogs);
+    expect(restoredDatabase.notifications).toEqual(operationalRecords.notifications);
+    expect(restoredDatabase.alerts).toEqual(operationalRecords.alerts);
+    expect(restoredDatabase.students).toHaveLength(90);
   });
 
   it('restores demo sign-ins without replacing other records and is repeatable', async () => {
