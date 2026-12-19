@@ -32,7 +32,8 @@ describe('demo account recovery', () => {
       ...demoOnlyDatabase,
       auditLogs: [{ id: 'existing-log' }],
       notifications: [{ id: 'existing-notification' }],
-      alerts: [{ id: 'existing-alert' }]
+      alerts: [{ id: 'existing-alert' }],
+      events: [{ id: 'existing-event' }]
     })).toBe(true);
     expect(canSeedDemoDataset({
       ...demoOnlyDatabase,
@@ -67,7 +68,8 @@ describe('demo account recovery', () => {
     const operationalRecords = {
       auditLogs: [{ id: 'existing-log' }],
       notifications: [{ id: 'existing-notification' }],
-      alerts: [{ id: 'existing-alert' }]
+      alerts: [{ id: 'existing-alert' }],
+      events: [{ id: 'existing-event' }]
     };
     await writeDatabase({ ...emptyDatabase, ...operationalRecords });
 
@@ -75,10 +77,11 @@ describe('demo account recovery', () => {
     const restoredDatabase = await readDatabase();
 
     expect(result.datasetSeeded).toBe(true);
-    expect(result.preservedCollections).toEqual(['auditLogs', 'notifications', 'alerts']);
+    expect(result.preservedCollections).toEqual(['auditLogs', 'notifications', 'alerts', 'events']);
     expect(restoredDatabase.auditLogs).toEqual(operationalRecords.auditLogs);
     expect(restoredDatabase.notifications).toEqual(operationalRecords.notifications);
     expect(restoredDatabase.alerts).toEqual(operationalRecords.alerts);
+    expect(restoredDatabase.events).toEqual(operationalRecords.events);
     expect(restoredDatabase.students).toHaveLength(90);
   });
 

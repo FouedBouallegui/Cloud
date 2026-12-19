@@ -13,7 +13,7 @@ import {
 
 const password = 'Demo@2026';
 const schoolId = 'demo-school';
-const operationalCollections = ['auditLogs', 'notifications', 'alerts'];
+const recoveryPreservedCollections = ['auditLogs', 'notifications', 'alerts', 'events'];
 const demoUserProfiles = [
   { id: 'user-admin', name: 'Amina School Admin', email: 'admin@demo-school.com', role: 'School Admin' },
   { id: 'user-director', name: 'Karim Director', email: 'director@demo-school.com', role: 'Director' },
@@ -33,22 +33,22 @@ export function canSeedDemoDataset(database) {
     (user) => demoEmails.has(user.email?.toLowerCase()) && user.schoolId === schoolId
   );
   const onlyDemoSchools = database.schools.every((school) => school.id === schoolId);
-  const operationalCollectionsAreValid = operationalCollections.every(
+  const preservedCollectionsAreValid = recoveryPreservedCollections.every(
     (collection) => database[collection] === undefined || Array.isArray(database[collection])
   );
   const otherCollectionsAreEmpty = Object.entries(database)
     .filter(([collection]) =>
       collection !== 'users' &&
       collection !== 'schools' &&
-      !operationalCollections.includes(collection)
+      !recoveryPreservedCollections.includes(collection)
     )
     .every(([, records]) => Array.isArray(records) && records.length === 0);
 
-  return onlyDemoUsers && onlyDemoSchools && operationalCollectionsAreValid && otherCollectionsAreEmpty;
+  return onlyDemoUsers && onlyDemoSchools && preservedCollectionsAreValid && otherCollectionsAreEmpty;
 }
 
-function getOperationalCollectionsToPreserve(database) {
-  return operationalCollections.filter(
+function getCollectionsToPreserve(database) {
+  return recoveryPreservedCollections.filter(
     (collection) => Array.isArray(database[collection]) && database[collection].length > 0
   );
 }
@@ -58,7 +58,7 @@ function getNonEmptyCollections(database) {
     .filter(([collection, records]) =>
       collection !== 'users' &&
       collection !== 'schools' &&
-      !operationalCollections.includes(collection) &&
+      !recoveryPreservedCollections.includes(collection) &&
       (!Array.isArray(records) || records.length > 0)
     )
     .map(([collection]) => collection);
@@ -145,7 +145,7 @@ export async function restoreDemoEnvironment() {
   let database = await readDatabase();
 
   if (canSeedDemoDataset(database)) {
-    const preservedCollections = getOperationalCollectionsToPreserve(database);
+    const preservedCollections = getCollectionsToPreserve(database);
     await seed({ preserveCollections: preservedCollections });
     return { datasetSeeded: true, preservedCollections, ...accountRecovery };
   }
@@ -153,7 +153,7 @@ export async function restoreDemoEnvironment() {
   accountRecovery = await restoreDemoAccounts();
   database = await readDatabase();
   if (canSeedDemoDataset(database)) {
-    const preservedCollections = getOperationalCollectionsToPreserve(database);
+    const preservedCollections = getCollectionsToPreserve(database);
     await seed({ preserveCollections: preservedCollections });
     return { datasetSeeded: true, preservedCollections, ...accountRecovery };
   }
@@ -323,18 +323,18 @@ export async function seed({ preserveCollections = [] } = {}) {
   await replaceCollection('messages', messages);
   await replaceCollection('homework', homework);
   await replaceCollection('evaluations', evaluations);
-  await replaceCollection('events', events);
   await replaceCollection('expenses', expenses);
   await replaceCollection('timetable', timetable);
   await replaceCollection('complaints', complaints);
-  if (!preserveCollections.includes('auditLogs')) {
-    await replaceCollection('auditLogs', auditLogs);
-  }
-  if (!preserveCollections.includes('notifications')) {
-    await replaceCollection('notifications', notifications);
-  }
-  if (!preserveCollections.includes('alerts')) {
-    await replaceCollection('alerts', alerts);
+  for (const [collection, records] of Object.entries({
+    auditLogs,
+    notifications,
+    alerts,
+    events
+  })) {
+    if (!preserveCollections.includes(collection)) {
+      await replaceCollection(collection, records);
+    }
   }
 
   console.table(demoUserProfiles.map(({ role, email }) => ({ role, email })));
