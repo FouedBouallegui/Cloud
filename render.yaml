@@ -3,6 +3,7 @@ services:
     name: edupulse-api
     runtime: docker
     plan: free
+    autoDeployTrigger: commit
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
