@@ -1,10 +1,26 @@
 import bcrypt from 'bcrypt';
 import { faker } from '@faker-js/faker';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { initializeDatabase } from '../config/db.js';
-import { replaceCollection } from '../utils/repository.js';
+import {
+  createRecord,
+  findRecord,
+  listRecords,
+  replaceCollection,
+  updateRecord
+} from '../utils/repository.js';
 
 const password = 'Demo@2026';
 const schoolId = 'demo-school';
+const demoUserProfiles = [
+  { id: 'user-admin', name: 'Amina School Admin', email: 'admin@demo-school.com', role: 'School Admin' },
+  { id: 'user-director', name: 'Karim Director', email: 'director@demo-school.com', role: 'Director' },
+  { id: 'user-teacher', name: 'Nadia Benali', email: 'teacher@demo-school.com', role: 'Teacher', teacherId: 'teacher-001' },
+  { id: 'user-accountant', name: 'Sami Accountant', email: 'accountant@demo-school.com', role: 'Accountant' },
+  { id: 'user-parent', name: 'Leila Parent', email: 'parent@demo-school.com', role: 'Parent' },
+  { id: 'user-student', name: 'Yasmine Student', email: 'student@demo-school.com', role: 'Student', studentId: 'student-001' }
+];
 
 function record(id, data) {
   const timestamp = new Date().toISOString();
@@ -25,7 +41,63 @@ function dayFromNow(days) {
   return dateFromNow(days).slice(0, 10);
 }
 
-async function seed() {
+export async function restoreDemoAccounts() {
+  await initializeDatabase();
+
+  const school = await findRecord('schools', schoolId);
+  const schoolCreated = !school;
+  if (schoolCreated) {
+    await createRecord('schools', {
+      id: schoolId,
+      name: 'Riverside Learning Academy',
+      code: 'RLA-2026',
+      capacity: 320,
+      address: '24 Learning Avenue',
+      active: true
+    });
+  }
+
+  const users = await listRecords('users');
+  const passwordHash = await bcrypt.hash(password, 12);
+  let created = 0;
+  let reset = 0;
+
+  for (const profile of demoUserProfiles) {
+    const userProfile = { ...profile };
+    delete userProfile.id;
+    const existing = users.find(
+      (user) => !user.deletedAt && user.email?.toLowerCase() === userProfile.email
+    );
+    if (!existing) {
+      const user = await createRecord('users', {
+        ...userProfile,
+        passwordHash,
+        schoolId,
+        active: true
+      });
+      users.push(user);
+      created += 1;
+      continue;
+    }
+
+    const passwordMatches = existing.passwordHash
+      ? await bcrypt.compare(password, existing.passwordHash)
+      : false;
+    if (!passwordMatches) {
+      await updateRecord('users', existing.id, {
+        ...userProfile,
+        passwordHash,
+        schoolId,
+        active: true
+      });
+      reset += 1;
+    }
+  }
+
+  return { created, reset, schoolCreated };
+}
+
+export async function seed() {
   await initializeDatabase();
   faker.seed(20261115);
   const passwordHash = await bcrypt.hash(password, 12);
@@ -55,14 +127,9 @@ async function seed() {
     subjects: index === 0 ? ['Mathematics', 'Science'] : ['Languages'],
     workloadHours: 16 + index * 2
   }));
-  const users = [
-    record('user-admin', { name: 'Amina School Admin', email: 'admin@demo-school.com', passwordHash, role: 'School Admin', schoolId, active: true }),
-    record('user-director', { name: 'Karim Director', email: 'director@demo-school.com', passwordHash, role: 'Director', schoolId, active: true }),
-    record('user-teacher', { name: 'Nadia Benali', email: 'teacher@demo-school.com', passwordHash, role: 'Teacher', schoolId, teacherId, active: true }),
-    record('user-accountant', { name: 'Sami Accountant', email: 'accountant@demo-school.com', passwordHash, role: 'Accountant', schoolId, active: true }),
-    record(parentId, { name: 'Leila Parent', email: 'parent@demo-school.com', passwordHash, role: 'Parent', schoolId, active: true }),
-    record('user-student', { name: 'Yasmine Student', email: 'student@demo-school.com', passwordHash, role: 'Student', schoolId, studentId, active: true })
-  ];
+  const users = demoUserProfiles.map(({ id, ...profile }) =>
+    record(id, { ...profile, passwordHash, schoolId, active: true })
+  );
   const students = Array.from({ length: 90 }, (_, index) => {
     const number = String(index + 1).padStart(3, '0');
     return record(`student-${number}`, {
@@ -196,18 +263,13 @@ async function seed() {
   await replaceCollection('notifications', notifications);
   await replaceCollection('alerts', alerts);
 
-  console.table([
-    ['School Admin', 'admin@demo-school.com', password],
-    ['Director', 'director@demo-school.com', password],
-    ['Teacher', 'teacher@demo-school.com', password],
-    ['Accountant', 'accountant@demo-school.com', password],
-    ['Parent', 'parent@demo-school.com', password],
-    ['Student', 'student@demo-school.com', password]
-  ].map(([role, email, temporaryPassword]) => ({ role, email, temporaryPassword })));
+  console.table(demoUserProfiles.map(({ role, email }) => ({ role, email })));
   console.log(`Seeded one demo school, ${students.length} students, ${teachers.length} teachers, ${classes.length} classes.`);
 }
 
-seed().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  seed().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

@@ -15,5 +15,6 @@ export const env = {
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET,
   databaseUrl: process.env.DATABASE_URL,
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
+  restoreDemoAccounts: process.env.RESTORE_DEMO_ACCOUNTS === 'true',
   logLevel: process.env.LOG_LEVEL || 'info'
 };

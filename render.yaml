@@ -21,6 +21,8 @@ services:
           property: connectionString
       - key: FRONTEND_URL
         value: https://edupulse-web.onrender.com
+      - key: RESTORE_DEMO_ACCOUNTS
+        value: "true"
 
   - type: web
     name: edupulse-web

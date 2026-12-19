@@ -88,6 +88,8 @@ npm run build
 
 The root `render.yaml` Blueprint creates the Docker-based API, the static frontend, and a PostgreSQL database. The API seeds fresh demo data once after its first successful deploy; it does not import your local `backend/data/database.json`.
 
+The Render Blueprint also restores the built-in demo accounts and their documented demo password at API startup without replacing other database collections. Disable `RESTORE_DEMO_ACCOUNTS` before using the deployment for real school data.
+
 1. Push the repository to GitHub.
 2. In Render, choose **New + → Blueprint**, connect this repository, and apply `render.yaml`.
 3. Wait for the API and frontend deploys to finish, then open the `edupulse-web` URL.
