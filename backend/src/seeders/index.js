@@ -24,44 +24,48 @@ const demoUserProfiles = [
 ];
 
 export function canSeedDemoDataset(database) {
+  return getDemoDatasetBlockers(database).length === 0;
+}
+
+function getDemoDatasetBlockers(database) {
+  const blockers = [];
   if (!Array.isArray(database.users) || !Array.isArray(database.schools)) {
-    return false;
+    return ['missing-users-or-schools'];
   }
 
   const demoEmails = new Set(demoUserProfiles.map(({ email }) => email));
-  const onlyDemoUsers = database.users.every(
-    (user) => demoEmails.has(user.email?.toLowerCase()) && user.schoolId === schoolId
-  );
-  const onlyDemoSchools = database.schools.every((school) => school.id === schoolId);
-  const preservedCollectionsAreValid = recoveryPreservedCollections.every(
-    (collection) => database[collection] === undefined || Array.isArray(database[collection])
-  );
-  const otherCollectionsAreEmpty = Object.entries(database)
+  if (database.users.some((user) => !demoEmails.has(user.email?.toLowerCase()))) {
+    blockers.push('non-demo-users');
+  }
+  if (database.users.some(
+    (user) => demoEmails.has(user.email?.toLowerCase()) && user.schoolId !== schoolId
+  )) {
+    blockers.push('demo-user-school-mismatch');
+  }
+  if (database.schools.some((school) => school.id !== schoolId)) {
+    blockers.push('non-demo-schools');
+  }
+  for (const collection of recoveryPreservedCollections) {
+    if (database[collection] !== undefined && !Array.isArray(database[collection])) {
+      blockers.push(`invalid-${collection}`);
+    }
+  }
+  const nonEmptyCollections = Object.entries(database)
     .filter(([collection]) =>
       collection !== 'users' &&
       collection !== 'schools' &&
       !recoveryPreservedCollections.includes(collection)
     )
-    .every(([, records]) => Array.isArray(records) && records.length === 0);
-
-  return onlyDemoUsers && onlyDemoSchools && preservedCollectionsAreValid && otherCollectionsAreEmpty;
+    .filter(([, records]) => !Array.isArray(records) || records.length > 0)
+    .map(([collection]) => `non-empty-${collection}`);
+  blockers.push(...nonEmptyCollections);
+  return blockers;
 }
 
 function getCollectionsToPreserve(database) {
   return recoveryPreservedCollections.filter(
     (collection) => Array.isArray(database[collection]) && database[collection].length > 0
   );
-}
-
-function getNonEmptyCollections(database) {
-  return Object.entries(database)
-    .filter(([collection, records]) =>
-      collection !== 'users' &&
-      collection !== 'schools' &&
-      !recoveryPreservedCollections.includes(collection) &&
-      (!Array.isArray(records) || records.length > 0)
-    )
-    .map(([collection]) => collection);
 }
 
 function record(id, data) {
@@ -125,7 +129,7 @@ export async function restoreDemoAccounts() {
     const passwordMatches = existing.passwordHash
       ? await bcrypt.compare(password, existing.passwordHash)
       : false;
-    if (!passwordMatches) {
+    if (!passwordMatches || existing.schoolId !== schoolId) {
       await updateRecord('users', existing.id, {
         ...userProfile,
         passwordHash,
@@ -160,7 +164,7 @@ export async function restoreDemoEnvironment() {
 
   return {
     datasetSeeded: false,
-    blockedCollections: getNonEmptyCollections(database),
+    blockedReasons: getDemoDatasetBlockers(database),
     ...accountRecovery
   };
 }
