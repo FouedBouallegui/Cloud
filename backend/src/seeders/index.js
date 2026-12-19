@@ -13,7 +13,14 @@ import {
 
 const password = 'Demo@2026';
 const schoolId = 'demo-school';
-const recoveryPreservedCollections = ['auditLogs', 'notifications', 'alerts', 'events'];
+const recoveryPreservedCollections = [
+  'users',
+  'schools',
+  'auditLogs',
+  'notifications',
+  'alerts',
+  'events'
+];
 const demoUserProfiles = [
   { id: 'user-admin', name: 'Amina School Admin', email: 'admin@demo-school.com', role: 'School Admin' },
   { id: 'user-director', name: 'Karim Director', email: 'director@demo-school.com', role: 'Director' },
@@ -33,17 +40,16 @@ function getDemoDatasetBlockers(database) {
     return ['missing-users-or-schools'];
   }
 
-  const demoEmails = new Set(demoUserProfiles.map(({ email }) => email));
-  if (database.users.some((user) => !demoEmails.has(user.email?.toLowerCase()))) {
-    blockers.push('non-demo-users');
+  const demoAccountsAreScoped = demoUserProfiles.every(({ email }) =>
+    database.users.some(
+      (user) => !user.deletedAt && user.email?.toLowerCase() === email && user.schoolId === schoolId
+    )
+  );
+  if (!demoAccountsAreScoped) {
+    blockers.push('missing-or-unscoped-demo-accounts');
   }
-  if (database.users.some(
-    (user) => demoEmails.has(user.email?.toLowerCase()) && user.schoolId !== schoolId
-  )) {
-    blockers.push('demo-user-school-mismatch');
-  }
-  if (database.schools.some((school) => school.id !== schoolId)) {
-    blockers.push('non-demo-schools');
+  if (!database.schools.some((school) => school.id === schoolId)) {
+    blockers.push('missing-demo-school');
   }
   for (const collection of recoveryPreservedCollections) {
     if (database[collection] !== undefined && !Array.isArray(database[collection])) {
@@ -129,7 +135,14 @@ export async function restoreDemoAccounts() {
     const passwordMatches = existing.passwordHash
       ? await bcrypt.compare(password, existing.passwordHash)
       : false;
-    if (!passwordMatches || existing.schoolId !== schoolId) {
+    const profileNeedsRecovery = !passwordMatches ||
+      existing.schoolId !== schoolId ||
+      existing.role !== userProfile.role ||
+      existing.name !== userProfile.name ||
+      existing.active !== true ||
+      existing.teacherId !== userProfile.teacherId ||
+      existing.studentId !== userProfile.studentId;
+    if (profileNeedsRecovery) {
       await updateRecord('users', existing.id, {
         ...userProfile,
         passwordHash,
@@ -313,8 +326,12 @@ export async function seed({ preserveCollections = [] } = {}) {
   }));
   const alerts = [record('alert-yasmine', { schoolId, studentId, title: 'Yasmine may need support', severity: 'medium', score: 48, reasons: ['2 recent absences', 'Grade trend is declining'], status: 'open' })];
 
-  await replaceCollection('users', users);
-  await replaceCollection('schools', [school]);
+  if (!preserveCollections.includes('users')) {
+    await replaceCollection('users', users);
+  }
+  if (!preserveCollections.includes('schools')) {
+    await replaceCollection('schools', [school]);
+  }
   await replaceCollection('academicYears', [record('year-2026', { schoolId, label: '2025-2026', active: true })]);
   await replaceCollection('levels', Array.from({ length: 5 }, (_, index) => record(`level-${index + 1}`, { schoolId, name: `Grade ${index + 5}` })));
   await replaceCollection('classes', classes);

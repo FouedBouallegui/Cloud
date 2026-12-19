@@ -20,9 +20,16 @@ describe('demo account recovery', () => {
     await writeDatabase(originalDatabase);
   });
 
-  it('only seeds the full demo dataset when no non-demo records exist', () => {
+  it('only seeds the full demo dataset when business collections are empty', () => {
     const demoOnlyDatabase = {
-      users: [{ email: 'director@demo-school.com', schoolId: 'demo-school' }],
+      users: [
+        'admin@demo-school.com',
+        'director@demo-school.com',
+        'teacher@demo-school.com',
+        'accountant@demo-school.com',
+        'parent@demo-school.com',
+        'student@demo-school.com'
+      ].map((email) => ({ email, schoolId: 'demo-school' })),
       schools: [{ id: 'demo-school' }],
       students: []
     };
@@ -37,25 +44,34 @@ describe('demo account recovery', () => {
     })).toBe(true);
     expect(canSeedDemoDataset({
       ...demoOnlyDatabase,
-      users: [{ email: 'owner@other-school.example', schoolId: 'other-school' }]
-    })).toBe(false);
+      users: [...demoOnlyDatabase.users, { email: 'owner@other-school.example', schoolId: 'other-school' }],
+      schools: [...demoOnlyDatabase.schools, { id: 'other-school' }]
+    })).toBe(true);
     expect(canSeedDemoDataset({
       ...demoOnlyDatabase,
       students: [{ id: 'existing-student' }]
     })).toBe(false);
   });
 
-  it('restores the full sample dataset when only demo records exist', async () => {
+  it('restores the full sample dataset while preserving existing accounts and schools', async () => {
     const emptyDatabase = Object.fromEntries(
       Object.keys(originalDatabase).map((collection) => [collection, []])
     );
-    await writeDatabase(emptyDatabase);
+    const existingUser = { id: 'existing-user', email: 'owner@other-school.example' };
+    const existingSchool = { id: 'other-school', name: 'Existing school' };
+    await writeDatabase({
+      ...emptyDatabase,
+      users: [existingUser],
+      schools: [existingSchool]
+    });
 
     const result = await restoreDemoEnvironment();
     const restoredDatabase = await readDatabase();
 
     expect(result.datasetSeeded).toBe(true);
-    expect(restoredDatabase.users).toHaveLength(6);
+    expect(restoredDatabase.users).toHaveLength(7);
+    expect(restoredDatabase.users).toContainEqual(existingUser);
+    expect(restoredDatabase.schools).toContainEqual(existingSchool);
     expect(restoredDatabase.students).toHaveLength(90);
     expect(restoredDatabase.teachers).toHaveLength(5);
     expect(restoredDatabase.payments).toHaveLength(60);
@@ -77,7 +93,14 @@ describe('demo account recovery', () => {
     const restoredDatabase = await readDatabase();
 
     expect(result.datasetSeeded).toBe(true);
-    expect(result.preservedCollections).toEqual(['auditLogs', 'notifications', 'alerts', 'events']);
+    expect(result.preservedCollections).toEqual([
+      'users',
+      'schools',
+      'auditLogs',
+      'notifications',
+      'alerts',
+      'events'
+    ]);
     expect(restoredDatabase.auditLogs).toEqual(operationalRecords.auditLogs);
     expect(restoredDatabase.notifications).toEqual(operationalRecords.notifications);
     expect(restoredDatabase.alerts).toEqual(operationalRecords.alerts);
