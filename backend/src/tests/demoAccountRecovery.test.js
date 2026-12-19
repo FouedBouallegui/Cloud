@@ -3,7 +3,11 @@ process.env.JWT_REFRESH_SECRET = 'test-refresh-secret';
 
 const bcrypt = (await import('bcrypt')).default;
 const { readDatabase, writeDatabase } = await import('../config/db.js');
-const { restoreDemoAccounts } = await import('../seeders/index.js');
+const {
+  canSeedDemoDataset,
+  restoreDemoAccounts,
+  restoreDemoEnvironment
+} = await import('../seeders/index.js');
 
 let originalDatabase;
 
@@ -14,6 +18,40 @@ describe('demo account recovery', () => {
 
   afterAll(async () => {
     await writeDatabase(originalDatabase);
+  });
+
+  it('only seeds the full demo dataset when no non-demo records exist', () => {
+    const demoOnlyDatabase = {
+      users: [{ email: 'director@demo-school.com', schoolId: 'demo-school' }],
+      schools: [{ id: 'demo-school' }],
+      students: []
+    };
+
+    expect(canSeedDemoDataset(demoOnlyDatabase)).toBe(true);
+    expect(canSeedDemoDataset({
+      ...demoOnlyDatabase,
+      users: [{ email: 'owner@other-school.example', schoolId: 'other-school' }]
+    })).toBe(false);
+    expect(canSeedDemoDataset({
+      ...demoOnlyDatabase,
+      students: [{ id: 'existing-student' }]
+    })).toBe(false);
+  });
+
+  it('restores the full sample dataset when only demo records exist', async () => {
+    const emptyDatabase = Object.fromEntries(
+      Object.keys(originalDatabase).map((collection) => [collection, []])
+    );
+    await writeDatabase(emptyDatabase);
+
+    const result = await restoreDemoEnvironment();
+    const restoredDatabase = await readDatabase();
+
+    expect(result.datasetSeeded).toBe(true);
+    expect(restoredDatabase.users).toHaveLength(6);
+    expect(restoredDatabase.students).toHaveLength(90);
+    expect(restoredDatabase.teachers).toHaveLength(5);
+    expect(restoredDatabase.payments).toHaveLength(60);
   });
 
   it('restores demo sign-ins without replacing other records and is repeatable', async () => {

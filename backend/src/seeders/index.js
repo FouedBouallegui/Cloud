@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt';
 import { faker } from '@faker-js/faker';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initializeDatabase } from '../config/db.js';
+import { initializeDatabase, readDatabase } from '../config/db.js';
 import {
   createRecord,
   findRecord,
@@ -21,6 +21,23 @@ const demoUserProfiles = [
   { id: 'user-parent', name: 'Leila Parent', email: 'parent@demo-school.com', role: 'Parent' },
   { id: 'user-student', name: 'Yasmine Student', email: 'student@demo-school.com', role: 'Student', studentId: 'student-001' }
 ];
+
+export function canSeedDemoDataset(database) {
+  if (!Array.isArray(database.users) || !Array.isArray(database.schools)) {
+    return false;
+  }
+
+  const demoEmails = new Set(demoUserProfiles.map(({ email }) => email));
+  const onlyDemoUsers = database.users.every(
+    (user) => demoEmails.has(user.email?.toLowerCase()) && user.schoolId === schoolId
+  );
+  const onlyDemoSchools = database.schools.every((school) => school.id === schoolId);
+  const otherCollectionsAreEmpty = Object.entries(database)
+    .filter(([collection]) => collection !== 'users' && collection !== 'schools')
+    .every(([, records]) => Array.isArray(records) && records.length === 0);
+
+  return onlyDemoUsers && onlyDemoSchools && otherCollectionsAreEmpty;
+}
 
 function record(id, data) {
   const timestamp = new Date().toISOString();
@@ -95,6 +112,26 @@ export async function restoreDemoAccounts() {
   }
 
   return { created, reset, schoolCreated };
+}
+
+export async function restoreDemoEnvironment() {
+  await initializeDatabase();
+  let accountRecovery = { created: 0, reset: 0, schoolCreated: false };
+  let database = await readDatabase();
+
+  if (canSeedDemoDataset(database)) {
+    await seed();
+    return { datasetSeeded: true, ...accountRecovery };
+  }
+
+  accountRecovery = await restoreDemoAccounts();
+  database = await readDatabase();
+  if (canSeedDemoDataset(database)) {
+    await seed();
+    return { datasetSeeded: true, ...accountRecovery };
+  }
+
+  return { datasetSeeded: false, ...accountRecovery };
 }
 
 export async function seed() {
